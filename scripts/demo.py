@@ -169,7 +169,7 @@ def _resolve_demo_inputs(
     # Default offline fallback: 3 contrasting synthetic scenes (blue-green, hazy, turbid green)
     default_names = ["bluegreen_01.png", "hazy_01.png", "turbid_green_01.png"]
     if not all((default_synthetic_dir / name).exists() for name in default_names):
-        generate_synthetic_suite(out_dir=default_synthetic_dir, height=192, width=256, seed=42)
+        generate_synthetic_suite(output_dir=default_synthetic_dir, height=192, width=256, seed=42)
     return [default_synthetic_dir / name for name in default_names]
 
 

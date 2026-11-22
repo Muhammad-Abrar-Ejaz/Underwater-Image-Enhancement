@@ -188,3 +188,15 @@ def test_cli_enhance_from_outside_repository_directory(
     assert proc.returncode == 0, f"CLI failed from external cwd: {proc.stderr}"
     assert (out_dir / "ext_input.png").exists()
     assert (out_dir / "run_info.json").exists()
+
+
+def test_demo_auto_generates_missing_synthetic_dir(tmp_path: Path) -> None:
+    """`scripts.demo._resolve_demo_inputs` generates synthetic samples when missing."""
+    from scripts.demo import _resolve_demo_inputs
+
+    synth_dir = tmp_path / "fresh_synthetic"
+    assert not synth_dir.exists()
+    paths = _resolve_demo_inputs(input_path=None, default_synthetic_dir=synth_dir)
+    assert len(paths) == 3
+    assert all(p.is_file() for p in paths)
+
