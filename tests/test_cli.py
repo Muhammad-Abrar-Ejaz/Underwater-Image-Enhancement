@@ -199,4 +199,3 @@ def test_demo_auto_generates_missing_synthetic_dir(tmp_path: Path) -> None:
     paths = _resolve_demo_inputs(input_path=None, default_synthetic_dir=synth_dir)
     assert len(paths) == 3
     assert all(p.is_file() for p in paths)
-
