@@ -1,0 +1,50 @@
+seed: 42
+io:
+  max_side: 1024
+preprocess:
+  denoise:
+    enabled: true
+    method: median
+    ksize: 3
+  red_compensation:
+    enabled: true
+    alpha: 1.0
+    only_if_deficient: true
+    compensate_blue: false
+  gray_world:
+    enabled: true
+enhance:
+  clahe:
+    enabled: true
+    clip_limit: 2.0
+    tile_grid: [8, 8]
+    gamma: 0.9
+  udcp:
+    enabled: true
+    patch: 21
+    omega: 0.8
+    t0: 0.1
+    bg_top_percent: 0.1
+    bg_method: brightest
+    guided_radius_frac: 0.04
+    guided_eps: 0.001
+    post_stretch: false
+fusion:
+  enabled: true
+  mode: pyramid
+  levels: 5
+  delta: 0.1
+  exposedness_sigma: 0.25
+  coeffs:
+    laplacian: 1.0
+    local_contrast: 1.0
+    saliency: 1.0
+    exposedness: 1.0
+sharpen:
+  enabled: true
+  sigma: 2.0
+  amount: 0.5
+eval:
+  save_outputs: showcase
+  workers: 1
+

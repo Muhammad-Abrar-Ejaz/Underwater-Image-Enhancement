@@ -1,0 +1,56 @@
+[build-system]
+requires = []
+build-backend = "_local_backend"
+backend-path = ["."]
+
+[project]
+name = "uie"
+version = "0.1.0"
+description = "Classical Digital Image Processing pipeline for Underwater Image Enhancement"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "opencv-python>=4.8",
+    "matplotlib>=3.8",
+    "pandas>=2.1",
+    "pyyaml>=6.0",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "scikit-image>=0.22",
+    "ruff>=0.4",
+    "black>=24.0",
+]
+demo = [
+    "streamlit>=1.30",
+]
+
+[project.scripts]
+uie = "uie.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["uie", "scripts"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-q"
