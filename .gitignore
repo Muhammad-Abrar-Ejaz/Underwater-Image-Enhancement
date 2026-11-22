@@ -28,8 +28,10 @@ data/synthetic/
 *.npy
 *.npz
 
-# Experiment results
+# Experiment results and submission packages
 results/
+submission/
+*.zip
 
 # OS / IDE files
 .DS_Store

@@ -265,7 +265,7 @@
 
 ### T-806 Final QA — DONE (2026-11-22; `pytest`, `ruff`, AST rules guard, CSV/MD parity, splits, 14 final UIEB figures, demo script, and clean git status verified) — Depends: all
 - **Steps:** fresh clone in a new folder; follow README; run `pytest -q`; run `scripts/demo.py`; check no forbidden imports (`tests/test_rules.py`); check repo size and `.gitignore`; confirm every number in README/VIVA_NOTES matches CSVs.
-- **Acceptance:** everything passes; `MEMORY.md` status set to "Complete — ready for evaluation" once real UIEB experiments (`T-004`, `T-703..T-707`) are run.
+- **Acceptance:** everything passes; `MEMORY.md` status reflects `"Technically complete and evaluated on real UIEB"` once real UIEB experiments (`T-004`, `T-703..T-707`) are run.
 
 ---
 
