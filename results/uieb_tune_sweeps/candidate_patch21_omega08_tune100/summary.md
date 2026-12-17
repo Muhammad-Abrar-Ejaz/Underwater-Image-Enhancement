@@ -1,0 +1,5 @@
+| Method | PSNR (dB) ↑ | SSIM ↑ | MSE ↓ | UIQM ↑ | UCIQE ↑ | Entropy ↑ | Avg. Grad. ↑ | Time (ms) ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Proposed (fusion)** | **17.98 ± 2.32** | **0.805 ± 0.075** | **0.0180 ± 0.0084** | **2.922 ± 0.299** | **0.383 ± 0.106** | **7.30 ± 0.37** | **0.0318 ± 0.0135** | **2730 ± 1552** |
+
+> **Table caption:** Quantitative comparison on split `tune` (`N = 100` images; config hash `09eda136ca`). All raw and reference images are resized identically so the longest side ≤ `1024` px (`cv2.INTER_AREA`, no upscaling) prior to processing. Best value per column is shown in **bold**, second-best in *italics*. **UIEB reference caveat:** UIEB reference images are human-selected outputs of existing enhancement methods rather than physically verified clean ground truth; full-reference metrics (`PSNR`, `SSIM`, `MSE`, where infinite `PSNR` is capped at `100` dB) therefore measure agreement with the selected UIEB references rather than physical scene restoration. Paired Wilcoxon p-values in `stats.csv` are descriptive.

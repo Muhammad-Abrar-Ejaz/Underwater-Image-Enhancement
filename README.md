@@ -319,3 +319,7 @@ Measured serially (`workers=1`, `20` UIEB images $\times$ `3` repeats after `1` 
 13. **Yang, M., & Sowmya, A. (2015).** *An underwater color image quality evaluation metric (UCIQE).* IEEE Transactions on Image Processing, 24(12), 6062–6071.
 14. **Li, C., Guo, C., Ren, W., Cong, R., Hou, J., Kwong, S., & Tao, D. (2020).** *An underwater image enhancement benchmark dataset and beyond (UIEB).* IEEE Transactions on Image Processing, 29, 4376–4389.
 
+
+## GitHub repository contents
+
+This repository includes the project code, configuration, tests, seven synthetic demo images, the saved evaluation and segmentation results, and the editable project report in `report/`. The raw UIEB dataset is distributed separately by its authors; follow Section 4 to download it and reproduce the full benchmark.

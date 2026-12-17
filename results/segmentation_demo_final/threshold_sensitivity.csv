@@ -1,0 +1,4 @@
+image,method,threshold,region_count,mask_fraction
+706_img_.png,global,80,11,0.166961
+706_img_.png,global,128,13,0.302562
+706_img_.png,global,160,4,0.512926
