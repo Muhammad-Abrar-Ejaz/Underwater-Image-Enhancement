@@ -40,7 +40,6 @@ from uie.baselines import METHOD_DISPLAY_NAMES, build_methods  # noqa: E402
 from uie.color import luminance  # noqa: E402
 from uie.config import PipelineConfig, config_hash, load_config  # noqa: E402
 from uie.evaluation.stats import (  # noqa: E402
-    METRIC_DECIMALS,
     format_summary_markdown,
     summarize,
     wilcoxon_table,
@@ -207,21 +206,12 @@ def verify_markdown_matches_csv(
     if summary_df.empty:
         return True
 
-    check_cols = ["psnr", "ssim", "mse", "uiqm", "uciqe", "entropy", "avg_gradient", "time_ms"]
-    for _, row in summary_df.iterrows():
-        for col in check_cols:
-            m_val = row.get(f"{col}_mean", np.nan)
-            s_val = row.get(f"{col}_std", np.nan)
-            if pd.isna(m_val) or not np.isfinite(float(m_val)):
-                continue
-            dec = METRIC_DECIMALS.get(col, 3)
-            std_f = 0.0 if pd.isna(s_val) or not np.isfinite(float(s_val)) else float(s_val)
-            expected_token = f"{float(m_val):.{dec}f} ± {std_f:.{dec}f}"
-            if expected_token not in markdown_text:
-                raise ValueError(
-                    f"Mismatch in summary.md for method={row['method']} metric={col}: "
-                    f"expected substring {expected_token!r} not found in summary.md"
-                )
+    expected_table = format_summary_markdown(summary_df).splitlines()[: len(summary_df) + 2]
+    actual_table = [line for line in markdown_text.splitlines() if line.startswith("|")]
+    if actual_table != expected_table:
+        raise ValueError(
+            "Mismatch in summary.md: method rows or metric cells differ from summary.csv"
+        )
     return True
 
 

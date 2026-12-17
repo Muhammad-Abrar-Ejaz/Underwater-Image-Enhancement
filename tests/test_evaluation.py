@@ -35,7 +35,12 @@ from uie.evaluation.stats import (
     wilcoxon_table,
     win_rate,
 )
-from uie.evaluation.sweep import DEFAULT_SWEEPS, _PerImageStageCache, run_sweep
+from uie.evaluation.sweep import (
+    DEFAULT_SWEEPS,
+    _PerImageStageCache,
+    run_all_default_sweeps,
+    run_sweep,
+)
 from uie.io_utils import save_image
 from uie.pipeline import UnderwaterEnhancer
 
@@ -233,18 +238,27 @@ def test_sweep_runs_on_tune_and_rejects_test_split(
     cfg = load_config("configs/default.yaml")
     out_dir = tmp_path / "results" / "sweep_run"
 
-    # Attempting to sweep on 'test' or 'test_790' must raise ValueError per RULES.md §4
-    with pytest.raises(ValueError, match="forbidden on the test split"):
-        run_sweep(
-            param="enhance.udcp.omega",
-            values=[0.8, 0.9],
-            cfg=cfg,
-            out_dir=out_dir,
-            split="test",
-            data_root=data_root,
-            splits_dir=splits_dir,
-            show_progress=False,
-        )
+    for forbidden_split in ("test", "test_790", "challenging", "challenging_60"):
+        with pytest.raises(ValueError, match="must run on 'tune'"):
+            run_sweep(
+                param="enhance.udcp.omega",
+                values=[0.8, 0.9],
+                cfg=cfg,
+                out_dir=out_dir,
+                split=forbidden_split,
+                data_root=data_root,
+                splits_dir=splits_dir,
+                show_progress=False,
+            )
+        with pytest.raises(ValueError, match="must run on 'tune'"):
+            run_all_default_sweeps(
+                cfg=cfg,
+                out_dir=out_dir,
+                split=forbidden_split,
+                data_root=data_root,
+                splits_dir=splits_dir,
+                show_progress=False,
+            )
 
     sweep_df = run_sweep(
         param="enhance.udcp.omega",
@@ -587,6 +601,42 @@ def test_resume_safety_rejects_mismatched_config_hash_or_split(
             show_progress=False,
         )
 
+    # Failed rows must be retried without duplicating an image/method pair.
+    raw_csv = out_dir / "metrics_raw.csv"
+    saved = pd.read_csv(raw_csv)
+    saved.loc[0, "status"] = "error"
+    saved.to_csv(raw_csv, index=False)
+    retried = evaluate(
+        methods=["raw"],
+        split="tune",
+        cfg=cfg1,
+        out_dir=out_dir,
+        save_outputs="none",
+        resume=True,
+        data_root=data_root,
+        splits_dir=splits_dir,
+        show_progress=False,
+    )
+    assert len(retried) == len(saved)
+    assert (retried["status"] == "ok").all()
+
+    # Changing the manifest must invalidate existing output even with the same split name.
+    manifest = splits_dir / "tune_100.txt"
+    entries = manifest.read_text(encoding="utf-8").splitlines()
+    manifest.write_text("\n".join(reversed(entries)) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="input fingerprint"):
+        evaluate(
+            methods=["raw"],
+            split="tune",
+            cfg=cfg1,
+            out_dir=out_dir,
+            save_outputs="none",
+            resume=True,
+            data_root=data_root,
+            splits_dir=splits_dir,
+            show_progress=False,
+        )
+
 
 def test_verify_markdown_matches_csv_detects_tampering(tmp_path: Path) -> None:
     """`T-802`: `verify_markdown_matches_csv` passes on valid tables and fails on tampering."""
@@ -650,6 +700,11 @@ def test_verify_markdown_matches_csv_detects_tampering(tmp_path: Path) -> None:
     md_path.write_text(tampered, encoding="utf-8")
     with pytest.raises(ValueError, match="Mismatch in summary.md"):
         verify_markdown_matches_csv(md_path, csv_path)
+
+    # Swapping two valid numbers used to pass the substring-only checker.
+    swapped = md_text.replace("16.78", "SWAP").replace("13.47", "16.78").replace("SWAP", "13.47")
+    with pytest.raises(ValueError, match="Mismatch in summary.md"):
+        verify_markdown_matches_csv(sum_df, swapped)
 
 
 def test_demo_script_on_valid_and_missing_inputs(

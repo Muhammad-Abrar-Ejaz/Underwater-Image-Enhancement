@@ -39,8 +39,14 @@ TRACKED_PACKAGES = (
 def _get_git_commit() -> str | None:
     """Return the current git commit SHA if inside a git repository with commits, else None."""
     try:
+        source_root = Path(__file__).resolve().parents[2]
+        git_args = (
+            ["git", "-C", str(source_root), "rev-parse", "HEAD"]
+            if (source_root / ".git").exists()
+            else ["git", "rev-parse", "HEAD"]
+        )
         proc = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            git_args,
             capture_output=True,
             text=True,
             timeout=3,

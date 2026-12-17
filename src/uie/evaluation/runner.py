@@ -153,6 +153,26 @@ def _append_csv_row(csv_path: Path, row: dict[str, Any]) -> None:
         writer.writerow(clean_row)
 
 
+def _input_fingerprint(
+    split_path: Path, raw_dir: Path, ref_dir: Path | None, image_ids: list[str]
+) -> str:
+    """Fingerprint the split and input file metadata to prevent stale resumed evaluations."""
+    digest = hashlib.sha256(split_path.read_bytes())
+    for image_id in image_ids:
+        for directory in (raw_dir, ref_dir):
+            if directory is None:
+                continue
+            path = directory / image_id
+            stat = path.stat() if path.exists() else None
+            record = (
+                (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+                if stat
+                else (str(path.resolve()), None, None)
+            )
+            digest.update(repr(record).encode("utf-8"))
+    return digest.hexdigest()
+
+
 def hashlib_sha1(arr: np.ndarray) -> bytes:
     """Return a 20-byte SHA-1 digest of a contiguous numpy array."""
     return hashlib.sha1(np.ascontiguousarray(arr).view(np.uint8)).digest()
@@ -411,6 +431,8 @@ def evaluate(
     raw_csv_path = target_dir / "metrics_raw.csv"
     hash_path = target_dir / "config_hash.txt"
     active_hash = config_hash(cfg)
+    fingerprint_path = target_dir / "input_fingerprint.txt"
+    active_fingerprint = _input_fingerprint(split_path, raw_dir, ref_dir, image_ids)
 
     completed_pairs: set[tuple[str, str]] = set()
     if resume and raw_csv_path.exists() and raw_csv_path.stat().st_size > 0:
@@ -430,12 +452,35 @@ def evaluate(
                     f"Cannot resume evaluation in {target_dir}: existing split "
                     f"{recorded_splits!r} does not match requested split {split!r}."
                 )
-        if {"image_id", "method"}.issubset(existing_df.columns):
-            for _, r in existing_df.iterrows():
-                completed_pairs.add((str(r["image_id"]), str(r["method"])))
+        if (
+            not fingerprint_path.exists()
+            or fingerprint_path.read_text(encoding="utf-8").strip() != active_fingerprint
+        ):
+            raise ValueError(
+                f"Cannot resume evaluation in {target_dir}: input fingerprint changed or missing. "
+                "Use a new --run-name or pass --no-resume."
+            )
+        required_columns = {"image_id", "method", "status", "split"}
+        if not required_columns.issubset(existing_df.columns):
+            raise ValueError(f"Cannot resume evaluation in {target_dir}: missing CSV columns")
+        if existing_df.duplicated(["image_id", "method"]).any():
+            raise ValueError(
+                f"Cannot resume evaluation in {target_dir}: duplicate image/method rows"
+            )
+        if not set(existing_df["image_id"].astype(str)).issubset(set(image_ids)):
+            raise ValueError(f"Cannot resume evaluation in {target_dir}: unknown image IDs")
+        if not set(existing_df["status"].astype(str)).issubset({"ok", "error"}):
+            raise ValueError(f"Cannot resume evaluation in {target_dir}: unknown row status")
+        successful = existing_df[existing_df["status"] == "ok"]
+        completed_pairs = set(
+            zip(successful["image_id"].astype(str), successful["method"].astype(str))
+        )
+        if len(successful) != len(existing_df):
+            successful.to_csv(raw_csv_path, index=False)
     elif not resume and raw_csv_path.exists():
         raw_csv_path.unlink()
 
+    fingerprint_path.write_text(active_fingerprint + "\n", encoding="utf-8")
     write_run_info(target_dir, cfg, argv=argv)
 
     tasks_to_run: list[

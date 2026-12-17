@@ -5,7 +5,7 @@
 > **Team:** Muhammad Abrar Ejaz (Owner A) & Abubakar Burki (Owner B)
 > **Standard:** NCEAC Complex Computing Problem (CCP) — Classical Digital Image Processing Only (No Deep Learning)
 
-A modular, reproducible **classical Digital Image Processing (DIP)** pipeline and evaluation framework for underwater image enhancement, implementing **3×3 median denoising**, **Ancuti red-channel compensation**, **Gray-World white balance**, **custom 4-step CLAHE on CIE-LAB $L^*$ + gamma correction (Branch A)**, **Underwater Dark Channel Prior (UDCP) dehazing refined with a custom $O(N)$ cumulative-sum guided filter (Branch B)**, **four-map perceptual weighting**, **custom 5-level Gaussian/Laplacian pyramid fusion**, and **unsharp masking**, alongside a full suite of **full-reference (`MSE`, `PSNR`, `SSIM`)** and **locked no-reference (`UIQM` `D-012`, `UCIQE` `D-013`, `Entropy`, `Average Gradient`)** quality metrics.
+A modular, reproducible **classical Digital Image Processing (DIP)** pipeline for underwater image enhancement and intensity-region analysis. It implements **3×3 median denoising**, **red-channel compensation**, **Gray-World white balance**, **custom CLAHE on CIE-LAB $L^*$ and gamma correction (Branch A)**, **UDCP dehazing with a guided filter (Branch B)**, **feature-weighted pyramid fusion**, and **unsharp masking**. The demo continues with **Otsu segmentation, morphological opening and closing, Canny, Sobel and Laplacian edges, and contour analysis**. Evaluation includes `MSE`, `PSNR`, `SSIM`, `UIQM`, `UCIQE`, entropy, and average gradient.
 
 ---
 
@@ -40,6 +40,12 @@ Input Image I (RGB, float32 in [0, 1], longest side <= 1024 px)
                        │
                        ▼
                  Enhanced Output (RGB, float32 in [0, 1])
+                       │
+                       ▼  Stage 5 — Segmentation and Region Analysis
+                 LAB lightness → Otsu threshold → opening → closing
+                       │
+                       ▼
+                 Cleaned mask, Canny/Sobel/Laplacian edges, contours
 ```
 
 ---
@@ -49,24 +55,12 @@ Input Image I (RGB, float32 in [0, 1], longest side <= 1024 px)
 ```text
 .
 ├── README.md                          # Project overview, dataset instructions, reproduction guide
-├── ANTIGRAVITY_START_PROMPT.md        # Original agent onboarding prompt
 ├── pyproject.toml                     # Package metadata, pytest & ruff config (line-length 100)
 ├── _local_backend.py                  # Stdlib PEP 517/660 backend for offline editable install
 ├── requirements.txt                   # Core Python dependencies
-├── requirements-lock.txt              # Locked package versions from active environment
-├── Makefile                           # Convenience targets (install, test, lint, demo)
 ├── configs/
 │   ├── default.yaml                   # Initial default parameters (config_hash: f67ce3afc7)
 │   └── final.yaml                     # Frozen tuned configuration from tune_100 (config_hash: 09eda136ca)
-├── docs/
-│   ├── PRD.md                         # Product Requirements Document & academic framing
-│   ├── ARCHITECTURE.md                # Mathematical specifications & module contracts
-│   ├── RULES.md                       # Allowed/forbidden libraries, integrity & testing rules
-│   ├── DESIGN.md                      # CLI, output layout, figures F01-F14 & viva plan
-│   ├── TASKS.md                       # Phased task tracker (T-001 through T-806)
-│   ├── MEMORY.md                      # Living project memory, decisions, gotchas & results log
-│   ├── DECISIONS_AND_ASSUMPTIONS.md   # Provenance & locked mathematical decisions (D-001..D-013)
-│   └── VIVA_NOTES.md                  # Complete viva defence guide, equations, Q&A & speaker table
 ├── src/uie/
 │   ├── config.py                      # Validated nested dataclasses, YAML loader, config_hash
 │   ├── color.py                       # float32 RGB <-> CIE-LAB (achromatic-safe) & Rec.601 luminance
@@ -75,6 +69,7 @@ Input Image I (RGB, float32 in [0, 1], longest side <= 1024 px)
 │   ├── cli.py                         # Unified CLI: python -m uie {splits,enhance,eval,sweep,ablation,timing,figures}
 │   ├── pipeline.py                    # UnderwaterEnhancer & EnhanceResult orchestrator
 │   ├── baselines.py                   # 8 canonical methods + 8 abl_* variants registry
+│   ├── analysis/segmentation.py       # Thresholding, morphology, edges and contours
 │   ├── preprocessing/
 │   │   ├── denoise.py                 # 3×3 median filter & optional bilateral filter
 │   │   └── color_correction.py        # Ancuti red-channel compensation & Gray-World white balance
@@ -98,12 +93,12 @@ Input Image I (RGB, float32 in [0, 1], longest side <= 1024 px)
 │       ├── stats.py                   # summarize, win_rate, wilcoxon_table, format_summary_markdown
 │       └── report.py                  # Generates F01-F14 (300 dpi, Okabe-Ito palette) & verifies tables
 ├── scripts/
-│   ├── demo.py                        # Offline single/batch demo script producing stage strips (T-804)
+│   ├── demo.py                        # Enhancement, segmentation and visual demo
+│   ├── segment_demo.py                # Adjustable threshold and morphology demo
 │   ├── check_dataset.py               # Verifies UIEB counts (890/890/60) & pair matching
 │   ├── make_splits.py                 # Deterministic seed-42 split generator (tune_100, test_790, challenging_60)
-│   ├── make_synthetic.py              # Physical Jaffe-McGlamery synthetic underwater test generator
-│   └── check_*.py                     # Visual & numerical dev verification scripts (Phases 1-7)
-└── tests/                             # 172 automated pytest unit & integration tests (incl. AST rules guard)
+│   └── make_synthetic.py              # Physical Jaffe-McGlamery synthetic underwater test generator
+└── tests/                             # Automated pytest unit and integration tests
 ```
 
 ---
@@ -125,6 +120,8 @@ python -m pytest -q
 python -m ruff check src tests scripts _local_backend.py
 python -m ruff format --check src tests scripts _local_backend.py
 ```
+
+The direct runtime dependencies are listed in `requirements.txt` and `pyproject.toml`.
 
 ---
 
@@ -171,41 +168,49 @@ python scripts/demo.py --output results/demo
 python scripts/demo.py --input path/to/underwater_image.png --output results/demo
 ```
 
+The normal demo saves the enhanced image, a cleaned intensity mask, Canny, Sobel, and Laplacian edge views, a contour overlay, and an analysis-stage figure. The mask marks lightness regions; it does not assign semantic labels such as fish or coral. To compare Otsu, adaptive, and fixed global thresholds or change the morphology kernel, run:
+
+```bash
+python scripts/segment_demo.py --input path/to/underwater_image.png --method adaptive --kernel-size 5
+python scripts/segment_demo.py --input path/to/underwater_image.png --method global --global-threshold 128
+```
+
 ### 5.2 Enhance Single Images or Folders via the CLI (`T-502`)
 ```bash
 python -m uie enhance --input data/synthetic/bluegreen_01.png --output results/enhanced_single --save-intermediates
 ```
 
 ### 5.3 Full UIEB Experimental Protocol (`T-703` through `T-802`, once UIEB is placed in `data/raw/UIEB/`)
+Use fresh run names for reproduction. The archived result folders predate input fingerprints, so resuming into those folders is intentionally rejected to prevent mixing old and new measurements.
 ```bash
 # Step 1 (T-703): Run one-at-a-time parameter sweeps STRICTLY on tune_100
-python -m uie sweep --param all --split tune --run-name uieb_tune_sweeps
+python -m uie sweep --param all --split tune --run-name uieb_tune_sweeps_reproduced
 
 # Step 2 (T-704): After reviewing tune_100 sweep plots and freezing configs/final.yaml,
 #                 run the final baseline comparison on untouched test_790 and challenging_60
-python -m uie eval --split test --config configs/final.yaml --methods all --run-name uieb_test_final
-python -m uie eval --split challenging --config configs/final.yaml --methods all --run-name uieb_challenging_final
+python -m uie eval --split test --config configs/final.yaml --methods all --run-name uieb_test_reproduced
+python -m uie eval --split challenging --config configs/final.yaml --methods all --run-name uieb_challenging_reproduced
 
 # Step 3 (T-706): Run the 8-variant ablation study on test_790
-python -m uie ablation --split test --config configs/final.yaml --run-name uieb_ablation_final
+python -m uie ablation --split test --config configs/final.yaml --run-name uieb_ablation_reproduced
 
 # Step 4 (T-707): Run serial per-stage and per-resolution (256, 512, 768, 1024 px) timing benchmark
-python -m uie timing --images 20 --repeats 3 --config configs/final.yaml --run-name uieb_timing_final
+python -m uie timing --images 20 --repeats 3 --config configs/final.yaml --run-name uieb_timing_reproduced
 
 # Step 5 (T-801 & T-802): Generate all 14 300-dpi report figures (F01-F14) and verify summary.md == summary.csv
 python -m uie figures \
-  --results results/uieb_test_final \
-  --results results/uieb_challenging_final \
-  --results results/uieb_ablation_final \
-  --results results/uieb_tune_sweeps \
-  --results results/uieb_timing_final
+  --results results/uieb_test_reproduced \
+  --results results/uieb_challenging_reproduced \
+  --results results/uieb_ablation_reproduced \
+  --results results/uieb_tune_sweeps_reproduced \
+  --results results/uieb_timing_reproduced
 ```
 
 ---
 
 ## 6. Locked Mathematical Metric Conventions (`D-012`, `D-013`)
 
-Public implementations of no-reference underwater quality metrics vary significantly across papers. To guarantee complete transparency and internal consistency (`RULES.md` §4, `MEMORY.md` §3), all methods are evaluated with the exact locked conventions below:
+Public implementations of no-reference underwater quality metrics vary significantly across papers. All methods here use the same conventions below:
 
 1. **Full-Reference `MSE`, `PSNR`, `SSIM` (`src/uie/metrics/fullref.py`):**
    - Computed on `float32` RGB images in $[0, 1]$ at `max_side <= 1024` (`cv2.INTER_AREA`, no upscaling) with explicit `data_range = 1.0`.
@@ -227,7 +232,7 @@ Public implementations of no-reference underwater quality metrics vary significa
 
 ## 7. Experimental Results on Official UIEB (`config_hash: 09eda136ca`)
 
-All final benchmark experiments below were executed using the frozen tuned configuration [`configs/final.yaml`](file:///d:/DIP%20UIH/configs/final.yaml) (`enhance.udcp.patch = 21`, `enhance.udcp.omega = 0.8`, `config_hash: 09eda136ca`), selected exclusively on the 100-image `tune_100` split (`PSNR: 17.36 -> 17.98 dB`, `SSIM: 0.7990 -> 0.8051`) before running a single held-out test evaluation. **Zero test images overlapped with tuning (`0 / 790`), and zero evaluations failed (`0` errors across all runs).**
+All final benchmark experiments below were executed using the frozen tuned configuration [`configs/final.yaml`](configs/final.yaml) (`enhance.udcp.patch = 21`, `enhance.udcp.omega = 0.8`, `config_hash: 09eda136ca`), selected exclusively on the 100-image `tune_100` split (`PSNR: 17.36 -> 17.98 dB`, `SSIM: 0.7990 -> 0.8051`) before running a single held-out test evaluation. **Zero test images overlapped with tuning (`0 / 790`), and zero evaluations failed (`0` errors across all runs).** The archived final `run_info.json` files record `git_commit: null` because these evaluations preceded the repository's first commit; their config snapshots, hashes, package versions, commands, and timestamps remain available. Future runs record the source commit when Git is available.
 
 ### 7.1 Held-Out `test_790` Baseline Comparison (`results/uieb_test_final/summary.md`)
 **Split:** `test` ($N = 790$ paired images) · **Resolution rule:** `max_side <= 1024` (`cv2.INTER_AREA`, no upscaling) · **Config hash:** `09eda136ca` · **Bold** = best, *italics* = second best.
@@ -279,12 +284,7 @@ Measured serially (`workers=1`, `20` UIEB images $\times$ `3` repeats after `1` 
 - **`256 px`:** median `78.77 ms` (mean `85.20 ± 26.38 ms`)
 - **`512 px`:** median `384.03 ms` (mean `360.52 ± 58.20 ms`)
 - **`768 px`:** median `907.91 ms` (mean `884.73 ± 161.48 ms`)
-- **`1024 px`:** median **`1928.01 ms`** (`~1.93 s`, mean `1914.92 ± 531.46 ms`, well inside the $\le 5.0\text{ s}$ target in `PRD.md` NFR-02; stage medians: `fusion: 791.0 ms`, `branch_udcp: 684.8 ms`, `denoise: 244.0 ms`, `branch_clahe: 83.2 ms`, `sharpen: 68.9 ms`, `gray_world: 22.0 ms`, `red_compensation: 17.8 ms`).
-
-### 7.5 Development Sanity Checks (`[DEV / SYNTHETIC — NOT REAL UIEB]`)
-Synthetic verification runs from earlier phases (deterministic $96 \times 128$ fixtures under `configs/default.yaml`, `config_hash: f67ce3afc7`) remain isolated in [`results/dev/`](file:///d:/DIP%20UIH/results/dev/) and are documented in [`docs/MEMORY.md`](file:///d:/DIP%20UIH/docs/MEMORY.md) §6 purely as unit-level sanity checks.
-
----
+- **`1024 px`:** median **`1928.01 ms`** (`~1.93 s`, mean `1914.92 ± 531.46 ms`; stage medians: `fusion: 791.0 ms`, `branch_udcp: 684.8 ms`, `denoise: 244.0 ms`, `branch_clahe: 83.2 ms`, `sharpen: 68.9 ms`, `gray_world: 22.0 ms`, `red_compensation: 17.8 ms`).
 
 ## 8. Honest Limitations & Engineering Trade-Offs
 
@@ -319,9 +319,3 @@ Synthetic verification runs from earlier phases (deterministic $96 \times 128$ f
 13. **Yang, M., & Sowmya, A. (2015).** *An underwater color image quality evaluation metric (UCIQE).* IEEE Transactions on Image Processing, 24(12), 6062–6071.
 14. **Li, C., Guo, C., Ren, W., Cong, R., Hou, J., Kwong, S., & Tao, D. (2020).** *An underwater image enhancement benchmark dataset and beyond (UIEB).* IEEE Transactions on Image Processing, 29, 4376–4389.
 
----
-
-## 10. Specification Package & Governance Notes
-
-- **Specification Read Order:** `README.md` $\to$ `docs/RULES.md` $\to$ `docs/MEMORY.md` $\to$ `docs/DECISIONS_AND_ASSUMPTIONS.md` $\to$ `docs/PRD.md` $\to$ `docs/ARCHITECTURE.md` $\to$ `docs/DESIGN.md` $\to$ `docs/TASKS.md` $\to$ `docs/VIVA_NOTES.md`.
-- **Source Hierarchy:** The approved course proposal and instructor instructions take precedence for academic commitments. `PRD.md` governs requirements; `RULES.md` governs constraints; `ARCHITECTURE.md` governs technical contracts; `DESIGN.md` governs interfaces and figures; `TASKS.md` governs execution; `MEMORY.md` and `DECISIONS_AND_ASSUMPTIONS.md` record approved decisions and actual progress.

@@ -24,8 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from scripts.make_synthetic import generate_synthetic_suite
+from uie.analysis import segment_intensity_regions
 from uie.config import PipelineConfig, config_hash, load_config
-from uie.io_utils import load_image, resize_max_side, save_image
+from uie.io_utils import load_image, resize_max_side, save_image, to_float
 from uie.metrics.noref import average_gradient, entropy, uciqe, uiqm
 from uie.pipeline import EnhanceResult, UnderwaterEnhancer
 from uie.run_info import write_run_info
@@ -205,6 +206,39 @@ def run_demo(
         save_image(out_enhanced, result.output)
         saved_files.append(out_enhanced)
 
+        analysis = segment_intensity_regions(result.output, method="otsu", polarity="dark")
+        mask_path = output_dir / f"{stem}_mask.png"
+        edges_path = output_dir / f"{stem}_edges.png"
+        sobel_path = output_dir / f"{stem}_sobel.png"
+        laplacian_path = output_dir / f"{stem}_laplacian.png"
+        contours_path = output_dir / f"{stem}_contours.png"
+        save_image(mask_path, to_float(analysis.cleaned_mask))
+        save_image(edges_path, to_float(analysis.edges))
+        save_image(sobel_path, to_float(analysis.sobel_edges))
+        save_image(laplacian_path, to_float(analysis.laplacian_edges))
+        save_image(contours_path, to_float(analysis.overlay))
+        saved_files.extend([mask_path, edges_path, sobel_path, laplacian_path, contours_path])
+
+        fig, axes = plt.subplots(1, 4, figsize=(12, 3.2), dpi=180)
+        for ax, (title, arr) in zip(
+            axes,
+            [
+                ("Raw", proc_img),
+                ("Enhanced", result.output),
+                ("Cleaned mask", analysis.cleaned_mask),
+                ("Contours", analysis.overlay),
+            ],
+            strict=True,
+        ):
+            ax.imshow(arr, cmap="gray" if arr.ndim == 2 else None)
+            ax.set_title(title, fontsize=9)
+            ax.axis("off")
+        fig.tight_layout()
+        analysis_path = output_dir / f"{stem}_analysis_stages.png"
+        fig.savefig(analysis_path, dpi=180, bbox_inches="tight")
+        plt.close(fig)
+        saved_files.append(analysis_path)
+
         if save_intermediates:
             for stage_key, stage_arr in result.intermediates.items():
                 inter_file = output_dir / f"{stem}__{stage_key}.png"
@@ -264,6 +298,11 @@ def run_demo(
         print(f"  Saved enhanced : {out_enhanced}")
         print(f"  Saved strip    : {strip_path}")
         print(f"  Saved comparison: {ba_path}")
+        print(
+            f"  Segmented regions: {analysis.region_count}; "
+            f"mask coverage: {analysis.mask_fraction:.3f}"
+        )
+        print(f"  Saved analysis: {analysis_path}")
 
     print("\n" + "=" * 88)
     print(f"Demo complete. Processed {len(candidates)} image(s) -> {output_dir}")

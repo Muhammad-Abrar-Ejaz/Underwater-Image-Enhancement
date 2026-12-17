@@ -7,7 +7,7 @@ Equations:
         - For each tile `(i, j)` with 256-bin histogram `h[k]` (`k = 0..255`):
             clip_abs  = max(1, int(clip_limit * h_t * w_t / 256))
             excess    = sum_{k=0}^{255} max(h[k] - clip_abs, 0)
-            h_clip[k] = min(h[k], clip_abs) + (excess // 256) + 1_{k < (excess % 256)}
+            h_clip[k] = min(h[k], clip_abs) + (excess // 256) + 1_{k in spaced remainder bins}
             cdf[k]    = sum_{m=0}^{k} h_clip[m]
             lut[i, j, k] = clip(round(cdf[k] * 255 / (h_t * w_t)), 0, 255)
 

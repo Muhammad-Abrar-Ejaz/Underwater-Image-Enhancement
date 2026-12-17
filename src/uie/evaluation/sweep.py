@@ -504,6 +504,7 @@ def _find_reusable_hash_csv(
     target_hash: str,
     split: str,
     expected_count: int,
+    input_fingerprint: str,
 ) -> Path | None:
     """Locate an already-completed `metrics_raw.csv` in `sweeps_dir` with matching `config_hash`."""
     if not sweeps_dir.exists():
@@ -511,7 +512,13 @@ def _find_reusable_hash_csv(
     for work_dir in sorted(sweeps_dir.glob("_work_*")):
         h_file = work_dir / "config_hash.txt"
         csv_file = work_dir / "metrics_raw.csv"
+        fingerprint_file = work_dir / "input_fingerprint.txt"
         if not (h_file.exists() and csv_file.exists() and csv_file.stat().st_size > 0):
+            continue
+        if (
+            not fingerprint_file.exists()
+            or fingerprint_file.read_text(encoding="utf-8").strip() != input_fingerprint
+        ):
             continue
         if h_file.read_text(encoding="utf-8").strip() != target_hash:
             continue
@@ -521,6 +528,9 @@ def _find_reusable_hash_csv(
                 len(df) >= expected_count
                 and "split" in df.columns
                 and set(df["split"].astype(str).unique()) == {split}
+                and "status" in df.columns
+                and set(df["status"].astype(str)) == {"ok"}
+                and not df.duplicated(["image_id", "method"]).any()
             ):
                 return csv_file
         except Exception:  # noqa: BLE001
@@ -599,16 +609,13 @@ def run_sweep(
 ) -> pd.DataFrame:
     """Run a one-at-a-time sweep for `param` across `values` on `tune` split only.
 
-    Raises `ValueError` if `split` is `'test'` or `'test_790'` (`RULES.md` §4).
+    Raises `ValueError` unless `split` is `'tune'` or `'tune_100'` (`RULES.md` §4).
     Writes `<out_dir>/sweeps/<param>.csv` and returns the summary DataFrame.
     """
-    from uie.evaluation.runner import _resolve_split_and_dirs, evaluate
+    from uie.evaluation.runner import _input_fingerprint, _resolve_split_and_dirs, evaluate
 
-    if split in ("test", "test_790"):
-        raise ValueError(
-            f"Parameter sweeps are forbidden on the test split ({split!r}) per RULES.md §4. "
-            f"Sweeps must run on 'tune' ('tune_100') only."
-        )
+    if split not in ("tune", "tune_100"):
+        raise ValueError(f"Parameter sweeps must run on 'tune' ('tune_100') only, got {split!r}.")
     if not values:
         raise ValueError(f"Sweep values for {param!r} cannot be empty")
 
@@ -617,12 +624,14 @@ def run_sweep(
     sweeps_dir = target_dir / "sweeps"
     sweeps_dir.mkdir(parents=True, exist_ok=True)
 
-    _, split_path, raw_dir, _, _ = _resolve_split_and_dirs(
+    _, split_path, raw_dir, ref_dir, _ = _resolve_split_and_dirs(
         split=split,
         data_root=Path(data_root),
         splits_dir=Path(splits_dir),
     )
     n_expected = len(list_split(split_path, root=raw_dir))
+    image_ids = list_split(split_path, root=raw_dir)
+    input_fingerprint = _input_fingerprint(split_path, raw_dir, ref_dir, image_ids)
 
     for raw_val in values:
         val_cfg = apply_overrides(cfg, {param: raw_val})
@@ -639,6 +648,7 @@ def run_sweep(
                 target_hash=val_hash,
                 split=split,
                 expected_count=n_expected,
+                input_fingerprint=input_fingerprint,
             )
             if cached_csv is not None:
                 sub_run_dir.mkdir(parents=True, exist_ok=True)
@@ -646,6 +656,9 @@ def run_sweep(
                 df_cached = pd.read_csv(cached_csv)
                 df_cached["run_name"] = sub_run_dir.name
                 df_cached.to_csv(raw_csv_target, index=False)
+                (sub_run_dir / "input_fingerprint.txt").write_text(
+                    input_fingerprint + "\n", encoding="utf-8"
+                )
 
         evaluate(
             methods=["proposed"],
@@ -673,13 +686,15 @@ def run_all_default_sweeps(
     workers: int | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Execute all 8 standard one-at-a-time sweeps from `ARCHITECTURE.md` §5.9 on `tune_100`."""
-    from uie.evaluation.runner import RAW_CSV_COLUMNS, _append_csv_row, _resolve_split_and_dirs
+    from uie.evaluation.runner import (
+        RAW_CSV_COLUMNS,
+        _append_csv_row,
+        _input_fingerprint,
+        _resolve_split_and_dirs,
+    )
 
-    if split in ("test", "test_790"):
-        raise ValueError(
-            f"Parameter sweeps are forbidden on the test split ({split!r}) per RULES.md §4. "
-            f"Sweeps must run on 'tune' ('tune_100') only."
-        )
+    if split not in ("tune", "tune_100"):
+        raise ValueError(f"Parameter sweeps must run on 'tune' ('tune_100') only, got {split!r}.")
     cfg.validate()
     target_dir = Path(out_dir)
     sweeps_dir = target_dir / "sweeps"
@@ -691,6 +706,7 @@ def run_all_default_sweeps(
         splits_dir=Path(splits_dir),
     )
     image_ids = list_split(split_path, root=raw_dir)
+    input_fingerprint = _input_fingerprint(split_path, raw_dir, ref_dir, image_ids)
 
     work_specs: list[tuple[str, str, PipelineConfig, str, Path]] = []
     unique_configs: dict[str, PipelineConfig] = {}
@@ -707,8 +723,16 @@ def run_all_default_sweeps(
 
             raw_csv = sub_dir / "metrics_raw.csv"
             hash_file = sub_dir / "config_hash.txt"
+            fingerprint_file = sub_dir / "input_fingerprint.txt"
             done_imgs: set[str] = set()
             if raw_csv.exists() and raw_csv.stat().st_size > 0:
+                if (
+                    not fingerprint_file.exists()
+                    or fingerprint_file.read_text(encoding="utf-8").strip() != input_fingerprint
+                ):
+                    raise ValueError(
+                        f"Cannot resume sweep in {sub_dir}: input fingerprint is missing or changed"
+                    )
                 if hash_file.exists():
                     rec_hash = hash_file.read_text(encoding="utf-8").strip()
                     if rec_hash and rec_hash != c_hash:
@@ -717,9 +741,22 @@ def run_all_default_sweeps(
                             f"({rec_hash!r} vs {c_hash!r})"
                         )
                 existing_df = pd.read_csv(raw_csv)
-                if "image_id" in existing_df.columns:
-                    done_imgs = set(existing_df["image_id"].astype(str))
+                if not {"image_id", "status", "split", "method"}.issubset(existing_df.columns):
+                    raise ValueError(f"Cannot resume sweep in {sub_dir}: missing CSV columns")
+                if existing_df.duplicated(["image_id", "method"]).any():
+                    raise ValueError(
+                        f"Cannot resume sweep in {sub_dir}: duplicate image/method rows"
+                    )
+                if not set(existing_df["image_id"].astype(str)).issubset(set(image_ids)):
+                    raise ValueError(f"Cannot resume sweep in {sub_dir}: unknown image IDs")
+                if set(existing_df["split"].astype(str)) != {split}:
+                    raise ValueError(f"Cannot resume sweep in {sub_dir}: split mismatch")
+                successful = existing_df[existing_df["status"] == "ok"]
+                done_imgs = set(successful["image_id"].astype(str))
+                if len(successful) != len(existing_df):
+                    successful.to_csv(raw_csv, index=False)
 
+            fingerprint_file.write_text(input_fingerprint + "\n", encoding="utf-8")
             write_run_info(sub_dir, val_cfg)
             work_specs.append((param, val_label, val_cfg, c_hash, sub_dir))
             unique_configs[c_hash] = val_cfg
