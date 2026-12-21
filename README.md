@@ -159,6 +159,44 @@ python -m uie splits --seed 42 --data-root data/raw/UIEB --splits-dir data/split
 
 ## 5. Reproducing Every Experiment & Demo Command
 
+### MySQL result partitioning (Advanced Database demonstration)
+
+The optional MySQL feature stores experiment measurements in one logical `image_results`
+table. MySQL physically separates rows into `tune`, `test`, `challenging`, and `demo`
+partitions using `LIST COLUMNS (split)`. The enhancement pipeline and its CSV outputs still
+work without MySQL. The three genuine UIEB measurement CSVs needed to populate the first
+three partitions are in `data/mysql_seed/`.
+
+Install **MySQL Server** (Workbench alone is only a client) and the optional connector, then
+set the connection details in PowerShell. Use the MySQL account that can create a database:
+
+```powershell
+python -m pip install -e ".[mysql]" --no-build-isolation
+$env:UIE_MYSQL_HOST = "127.0.0.1"
+$env:UIE_MYSQL_PORT = "3306"
+$env:UIE_MYSQL_USER = "root"
+$env:UIE_MYSQL_PASSWORD = ([pscredential]::new("root", (Read-Host "MySQL password" -AsSecureString))).GetNetworkCredential().Password
+python scripts/mysql_results.py init
+python scripts/mysql_results.py import data/mysql_seed/tune_metrics.csv data/mysql_seed/test_metrics.csv data/mysql_seed/challenging_metrics.csv
+python scripts/mysql_results.py counts
+```
+
+Run a live image through the same enhancement demo and record raw and enhanced quality
+measurements in the `demo` partition:
+
+```powershell
+python scripts/demo.py --input "C:\Users\Lenovo\Downloads\images.jpg" --output "results\db_demo" --save-mysql
+python scripts/mysql_results.py show demo
+python scripts/mysql_results.py explain demo
+```
+
+In MySQL Workbench, `SELECT split, COUNT(*) FROM image_results GROUP BY split;` shows the
+row groups. `EXPLAIN SELECT * FROM image_results WHERE split = 'demo';` shows the
+`partitions` column as `p_demo`, demonstrating partition pruning. Re-importing an existing
+CSV or re-running the same demo image updates its rows rather than duplicating them.
+The MySQL feature stores scores and image paths, not image pixels. No database password is
+stored in project files.
+
 ### 5.1 Run the Offline Demo Script (`T-804`, works immediately without UIEB)
 ```bash
 # Run on 3 contrasting synthetic underwater scenes (saves enhanced PNGs, 1x8 stage strips, and before/after histograms)

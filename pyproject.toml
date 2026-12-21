@@ -29,6 +29,9 @@ dev = [
 demo = [
     "streamlit>=1.30",
 ]
+mysql = [
+    "mysql-connector-python>=9.0",
+]
 
 [project.scripts]
 uie = "uie.cli:main"

@@ -179,6 +179,7 @@ def run_demo(
     output_dir: Path = Path("results/demo"),
     cfg: PipelineConfig | None = None,
     save_intermediates: bool = True,
+    save_mysql: bool = False,
 ) -> list[Path]:
     """Run the full enhancement pipeline on demo image(s) and save strips and comparisons."""
     active_cfg = cfg if cfg is not None else load_config("configs/default.yaml")
@@ -304,6 +305,35 @@ def run_demo(
         )
         print(f"  Saved analysis: {analysis_path}")
 
+        if save_mysql:
+            from uie.database.mysql_results import save_rows
+
+            common = {
+                "split": "demo",
+                "run_name": output_dir.name,
+                "image_id": img_path.name,
+            }
+            save_rows(
+                [
+                    {
+                        **common,
+                        "method": "raw",
+                        **m_before,
+                        "time_ms": 0.0,
+                    },
+                    {
+                        **common,
+                        "method": "proposed",
+                        **m_after,
+                        "time_ms": t_ms.get("total"),
+                        "region_count": analysis.region_count,
+                        "mask_fraction": analysis.mask_fraction,
+                        "enhanced_path": str(out_enhanced),
+                    },
+                ]
+            )
+            print(f"  MySQL partition: p_demo (raw and proposed rows for {img_path.name})")
+
     print("\n" + "=" * 88)
     print(f"Demo complete. Processed {len(candidates)} image(s) -> {output_dir}")
     print("=" * 88)
@@ -338,6 +368,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Do not save individual intermediate <stem>__<stage>.png files.",
     )
+    parser.add_argument(
+        "--save-mysql",
+        action="store_true",
+        help="Also save raw and enhanced measurements to the MySQL demo partition.",
+    )
     return parser
 
 
@@ -361,9 +396,10 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=args.output,
             cfg=cfg,
             save_intermediates=not args.no_intermediates,
+            save_mysql=args.save_mysql,
         )
         return 0
-    except (FileNotFoundError, ValueError, OSError) as exc:
+    except (FileNotFoundError, ValueError, OSError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
