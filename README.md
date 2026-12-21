@@ -167,19 +167,30 @@ partitions using `LIST COLUMNS (split)`. The enhancement pipeline and its CSV ou
 work without MySQL. The three genuine UIEB measurement CSVs needed to populate the first
 three partitions are in `data/mysql_seed/`.
 
-Install **MySQL Server** (Workbench alone is only a client) and the optional connector, then
-set the connection details in PowerShell. Use the MySQL account that can create a database:
+On Windows with Docker Desktop, run the setup once. It creates a separate local MySQL
+8 container on port `3307`, an encrypted local credential file, the partitioned table,
+and imports the saved experiment measurements:
 
 ```powershell
 python -m pip install -e ".[mysql]" --no-build-isolation
-$env:UIE_MYSQL_HOST = "127.0.0.1"
-$env:UIE_MYSQL_PORT = "3306"
-$env:UIE_MYSQL_USER = "root"
-$env:UIE_MYSQL_PASSWORD = ([pscredential]::new("root", (Read-Host "MySQL password" -AsSecureString))).GetNetworkCredential().Password
-python scripts/mysql_results.py init
-python scripts/mysql_results.py import data/mysql_seed/tune_metrics.csv data/mysql_seed/test_metrics.csv data/mysql_seed/challenging_metrics.csv
+./scripts/setup_mysql.ps1
+```
+
+In each new PowerShell session, load the connection settings before running database
+commands (the first dot and space are required):
+
+```powershell
+. ./scripts/use_mysql.ps1
 python scripts/mysql_results.py counts
 ```
+
+To view the database in MySQL Workbench, create a Standard TCP/IP connection with host
+`127.0.0.1`, port `3307`, user `root`, and schema `uie_results`. Run
+`. ./scripts/use_mysql.ps1 -CopyPassword` to copy the local password to the clipboard,
+then paste it into Workbench's password prompt. The credential file is encrypted for
+your Windows account and is ignored by Git. If you already have your own MySQL Server,
+you can instead set the `UIE_MYSQL_*` environment variables and run
+`python scripts/mysql_results.py init` and `import` manually.
 
 Run a live image through the same enhancement demo and record raw and enhanced quality
 measurements in the `demo` partition:

@@ -39,3 +39,6 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Local MySQL credential (encrypted for the current Windows user)
+.mysql-credential.xml
+
